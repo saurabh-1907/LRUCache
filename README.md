@@ -128,6 +128,48 @@ Measured on an **Apple M3 Pro (11 cores), JDK 21, macOS 15.7** — three consecu
 > and each operation includes a cheap `Random` call. Read the figure as an order-of-magnitude
 > indicator that varies with hardware and JVM.
 
+## REST microservice (write-through to PostgreSQL)
+
+The cache is also exposed as a **Spring Boot** microservice (`com.ppo.api`) backed by **PostgreSQL**
+as a **write-through / read-through** store, so cached values are durable and survive restarts.
+
+- **Write-through** — `put` persists to PostgreSQL *first*, then updates the in-memory `LruCache`; a
+  value is never acknowledged before it is durable.
+- **Read-through** — a cache hit is served from memory; on a miss the service loads from PostgreSQL,
+  repopulates the cache (honouring any remaining TTL), and returns the value.
+- **Per-entry TTL** is carried through to the store (`expires_at`) and re-armed on read-through.
+
+### Endpoints
+
+| Method   | Path                | Body / result                                                        |
+|----------|---------------------|----------------------------------------------------------------------|
+| `GET`    | `/api/cache/{key}`  | `200 {"key","value"}` on hit, `404` if absent/expired                |
+| `PUT`    | `/api/cache/{key}`  | `{"value":"...","ttlSeconds":300}` (ttl optional) → `204`            |
+| `DELETE` | `/api/cache/{key}`  | `204` if removed, `404` if it existed nowhere                        |
+| `GET`    | `/api/stats`        | `200` size, capacity, hits, misses, hitRatio, puts, store read/write |
+
+### Run it
+
+```bash
+docker compose up -d          # local PostgreSQL (db/user/pass = lru)
+mvn spring-boot:run           # service on :8080
+
+curl -X PUT localhost:8080/api/cache/session:42 \
+  -H 'Content-Type: application/json' -d '{"value":"payload","ttlSeconds":300}'
+curl localhost:8080/api/cache/session:42
+curl localhost:8080/api/stats
+```
+
+Datasource is configurable via `JDBC_URL` / `JDBC_USER` / `JDBC_PASSWORD` (see
+`src/main/resources/application.yml`).
+
+### Integration tests
+
+`CacheApiIntegrationTest` drives the full HTTP stack with `MockMvc` against an in-memory **H2**
+database (PostgreSQL compatibility mode), so it runs with no external services and stays
+deterministic. It covers write-through persistence, read-through load on a cache miss, `404`
+handling, delete, TTL persistence, and the stats counters.
+
 ## Limitations / honest notes
 
 - **Approximate-but-bounded global LRU under sharding.** With more than one segment, eviction is
@@ -142,5 +184,7 @@ Measured on an **Apple M3 Pro (11 cores), JDK 21, macOS 15.7** — three consecu
 ```
 src/main/java/com/ppo/cache/   Cache, Ticker, LruCache, Segment, Node
 src/main/java/com/ppo/bench/   LruBenchmark (throughput harness)
+src/main/java/com/ppo/api/     Spring Boot service: controller, service, JPA store, config
 src/test/java/com/ppo/cache/   Segment / LruCache / Ttl / Concurrency tests, FakeTicker
+src/test/java/com/ppo/api/     CacheApiIntegrationTest (MockMvc + H2)
 ```
