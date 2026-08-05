@@ -1,0 +1,21 @@
+# Local PostgreSQL for the write-through store. Start with:
+#   docker compose up -d
+# then run the service with the matching JDBC settings (these are the defaults
+# baked into src/main/resources/application.yml):
+#   JDBC_URL=jdbc:postgresql://localhost:5432/lru JDBC_USER=lru JDBC_PASSWORD=lru \
+#     mvn spring-boot:run
+services:
+  postgres:
+    image: postgres:16
+    container_name: lru-postgres
+    environment:
+      POSTGRES_DB: lru
+      POSTGRES_USER: lru
+      POSTGRES_PASSWORD: lru
+    ports:
+      - "5432:5432"
+    volumes:
+      - lru-pgdata:/var/lib/postgresql/data
+
+volumes:
+  lru-pgdata:

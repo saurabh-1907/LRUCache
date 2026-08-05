@@ -1,0 +1,17 @@
+# Integration-test profile: an in-memory H2 database in PostgreSQL compatibility
+# mode stands in for the real PostgreSQL write-through store, so tests need no
+# external services and stay deterministic.
+spring:
+  datasource:
+    url: jdbc:h2:mem:lru;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    open-in-view: false
+
+cache:
+  capacity: 1000
+  concurrency-level: 4
